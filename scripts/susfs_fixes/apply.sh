@@ -899,7 +899,9 @@ done
 # 导致任何宿主内核编译 scripts/kallsyms 时直接报 undeclared identifier 'p'。
 # 这里补声明，保持 if 的作用域语义不变。
 # ---------------------------------------------------------------------------
-KALLSYMS_C="./common/scripts/kallsyms.c"
+# 注意：本脚本此前已 cd 到 $KERNEL_ROOT/common，这里必须用绝对路径
+KALLSYMS_C="${KERNEL_ROOT}/common/scripts/kallsyms.c"
+echo "kallsyms 修复检查: $KALLSYMS_C"
 if [ -f "$KALLSYMS_C" ] && grep -qF 'for (p = ksu_susfs_prefixes; *p; p++)' "$KALLSYMS_C"; then
   if ! grep -qF 'const char * const *p;' "$KALLSYMS_C"; then
     python3 - "$KALLSYMS_C" <<'PYKALL'
@@ -916,5 +918,9 @@ PYKALL
     grep -qF 'const char * const *p;' "$KALLSYMS_C" \
       || { echo "::error::kallsyms.c 遍历指针 p 声明注入失败" >&2; exit 1; }
     echo "已修复 kallsyms.c 未声明遍历指针 p"
+  else
+    echo "kallsyms.c 已含 p 声明，跳过"
   fi
+else
+  echo "kallsyms.c 无需修复（未发现 ksu_susfs_prefixes 遍历或文件缺失）"
 fi
