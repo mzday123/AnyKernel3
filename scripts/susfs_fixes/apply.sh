@@ -891,3 +891,30 @@ for SUSFS_SRC in fs/proc/task_mmu.c fs/namespace.c; do
     exit 1
   fi
 done
+
+# ---------------------------------------------------------------------------
+# kallsyms.c 编译修复
+# SUSFS 自 2026-12-05（eb82180）起在 50_add 主补丁中向 scripts/kallsyms.c 的
+# is_ignored_symbol() 注入 ksu_susfs_prefixes 遍历，只写了 p 的用法、没有声明 p，
+# 导致任何宿主内核编译 scripts/kallsyms 时直接报 undeclared identifier 'p'。
+# 这里补声明，保持 if 的作用域语义不变。
+# ---------------------------------------------------------------------------
+KALLSYMS_C="./common/scripts/kallsyms.c"
+if [ -f "$KALLSYMS_C" ] && grep -qF 'for (p = ksu_susfs_prefixes; *p; p++)' "$KALLSYMS_C"; then
+  if ! grep -qF 'const char * const *p;' "$KALLSYMS_C"; then
+    python3 - "$KALLSYMS_C" <<'PYKALL'
+import re, sys
+path = sys.argv[1]
+src = open(path, encoding='utf-8').read()
+anchor = re.search(r'(static bool is_ignored_symbol\(const char \*name, char type\)\s*\{\n)', src)
+if not anchor:
+    sys.stderr.write('anchor not found\n')
+    sys.exit(1)
+src = src[:anchor.end()] + '\tconst char * const *p;\n' + src[anchor.end():]
+open(path, 'w', encoding='utf-8').write(src)
+PYKALL
+    grep -qF 'const char * const *p;' "$KALLSYMS_C" \
+      || { echo "::error::kallsyms.c 遍历指针 p 声明注入失败" >&2; exit 1; }
+    echo "已修复 kallsyms.c 未声明遍历指针 p"
+  fi
+fi
